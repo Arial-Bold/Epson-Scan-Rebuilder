@@ -6,15 +6,26 @@ enum Stage: Equatable {
     case welcome
     case needTools(URL)          // the installer is chosen, Apple's tools are missing
     case checking(URL)
-    case ready(URL)              // installer recognized, tools installed
-    case wrong(URL, String)      // not the installer this builder knows
+    case ready(URL, String)      // installer recognized (for this scanner), tools installed
+    case wrong(URL, String)      // not an installer this builder knows
     case building
     case done(URL)               // the built app
     case failed(String)
 }
 
+struct DownloadPage: Identifiable {
+    let name: String
+    let url: URL
+    var id: String { name }
+}
+
 final class BuilderModel: ObservableObject {
-    static let downloadPage = URL(string: "https://epson.com/Support/Scanners/Perfection-Series/Epson-Perfection-V550-Photo/s/SPT_B11B210201?review-filter=macOS+10.14.x")!
+    /// Epson's support pages for the scanners the builder knows, with the macOS 10.14 downloads
+    /// (Epson Scan 3.9.4) selected
+    static let downloadPages: [DownloadPage] = [
+        DownloadPage(name: "V550", url: URL(string: "https://epson.com/Support/Scanners/Perfection-Series/Epson-Perfection-V550-Photo/s/SPT_B11B210201?review-filter=macOS+10.14.x")!),
+        DownloadPage(name: "V700 / V750", url: URL(string: "https://epson.com/Support/Scanners/Perfection-Series/Epson-Perfection-V700-Photo/s/SPT_B11B178011?review-filter=macOS+10.14.x")!),
+    ]
     static let steps = ["Opening the installer", "Reading Epson's files", "Converting Epson's code for Apple Silicon",
                         "Copying the windows, artwork and help", "Putting the app together"]
 
@@ -96,7 +107,10 @@ final class BuilderModel: ObservableObject {
         run(["check", url.path]) { [weak self] line in
             guard let self = self, line.hasPrefix("CHECK ") else { return }
             let answer = String(line.dropFirst(6))
-            if answer == "ok" { self.stage = .ready(url) }
+            if answer.hasPrefix("ok") {
+                let name = answer.dropFirst(2).trimmingCharacters(in: .whitespaces)
+                self.stage = .ready(url, name.isEmpty ? "your scanner" : "the " + name)
+            }
             else { self.stage = .wrong(url, answer.hasPrefix("wrong ") ? String(answer.dropFirst(6)) : answer) }
         } finished: { [weak self] status in
             guard let self = self else { return }
@@ -161,7 +175,7 @@ final class BuilderModel: ObservableObject {
             stage = .done(URL(fileURLWithPath: String(line.dropFirst(5))))
         case "FAIL":
             let msg = String(line.dropFirst(5))
-            if msg.hasPrefix("That isn't the right installer") {
+            if msg.hasPrefix("That installer can't be used") {
                 stage = .wrong(installer, String(msg.drop(while: { $0 != ":" }).dropFirst(2)))
             } else {
                 stage = .failed(msg)

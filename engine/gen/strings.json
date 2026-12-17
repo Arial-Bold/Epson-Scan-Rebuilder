@@ -1,11 +1,11 @@
 {
  "files": {
-  "imagecontrol": "Library/Image Capture/TWAIN Data Sources/EPSON Perfection V550.ds/Contents/PlugIns/Image Control.bundle/Contents/Resources/English.lproj/Localized.rsrc",
-  "multipagesavingus": "Library/Image Capture/TWAIN Data Sources/EPSON Perfection V550.ds/Contents/PlugIns/Multi Page Saving.bundle/Contents/Resources/American.lproj/Localized.rsrc",
-  "multipletiff": "Library/Image Capture/TWAIN Data Sources/EPSON Perfection V550.ds/Contents/PlugIns/File Format/Multiple TIFF.bundle/Contents/Resources/English.lproj/Localized.rsrc",
-  "pdf": "Library/Image Capture/TWAIN Data Sources/EPSON Perfection V550.ds/Contents/PlugIns/File Format/PDF.bundle/Contents/Resources/English.lproj/Localized.rsrc",
-  "scancontrol": "Library/Image Capture/TWAIN Data Sources/EPSON Perfection V550.ds/Contents/PlugIns/Scan Control.bundle/Contents/Resources/English.lproj/Localized.rsrc",
-  "ui": "Library/Image Capture/TWAIN Data Sources/EPSON Perfection V550.ds/Contents/PlugIns/UI.bundle/Contents/Resources/English.lproj/Localized.rsrc"
+  "imagecontrol": "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/Image Control.bundle/Contents/Resources/English.lproj/Localized.rsrc",
+  "multipagesavingus": "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/Multi Page Saving.bundle/Contents/Resources/American.lproj/Localized.rsrc",
+  "multipletiff": "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/File Format/Multiple TIFF.bundle/Contents/Resources/English.lproj/Localized.rsrc",
+  "pdf": "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/File Format/PDF.bundle/Contents/Resources/English.lproj/Localized.rsrc",
+  "scancontrol": "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/Scan Control.bundle/Contents/Resources/English.lproj/Localized.rsrc",
+  "ui": "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/UI.bundle/Contents/Resources/English.lproj/Localized.rsrc"
  },
  "strings": [
   {

@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Scanner App Builder engine: turns Epson's own installer into the native EPSON Scan app.
 
-    build.py check  INSTALLER.dmg            is this the right installer?
+    build.py check  INSTALLER.dmg            is this an installer the builder knows?
     build.py build  INSTALLER.dmg OUT_DIR    make "EPSON Scan.app" in OUT_DIR
+
+Each scanner has its own Epson Scan 3.9.4 installer; models.json lists the ones the builder knows
+(the Perfection V550 and V700/V750) and the files each must have, byte for byte.
 
 Nothing from Epson comes with the builder: the recompiled engines, the windows, artwork, help,
 data tables and messages are all made here, on this Mac, from the installer the user downloaded.
@@ -11,7 +14,8 @@ Progress goes to stdout one line at a time, for the builder window:
     STEP <n> <title>          a stage starts (1..5)
     PART <i> <total> <title>  a part of stage 3 finished
     LOG <text>                details
-    CHECK ok|wrong <reason>   the answer to "check"
+    CHECK ok <scanner name>   the answer to "check": the installer is for this scanner
+    CHECK wrong <reason>      ... or it can't be used
     DONE <path>               the app is built
     FAIL <message>            something went wrong
 """
@@ -46,6 +50,18 @@ def manifest():
     return json.load(open(os.path.join(HERE, 'installer.json')))
 
 
+def models():
+    return json.load(open(os.path.join(HERE, 'models.json')))['models']
+
+
+TWAIN = 'Library/Image Capture/TWAIN Data Sources'
+
+
+def ds_path(rel, model):
+    """a recipe path with {DS} for the scanner's data source folder"""
+    return rel.replace('{DS}', model['ds'])
+
+
 def sha256(path):
     h = hashlib.sha256()
     with open(path, 'rb') as f:
@@ -54,15 +70,27 @@ def sha256(path):
     return h.hexdigest()
 
 
-def verify(payload):
-    """the installer's files must be exactly the ones the recipes were made from"""
-    for rel, want in manifest()['hashes'].items():
-        p = os.path.join(payload, rel)
-        if not os.path.isfile(p):
-            return 'this installer has no ' + os.path.basename(rel)
-        if sha256(p) != want:
-            return os.path.basename(rel) + ' is a different version'
-    return None
+def identify(payload):
+    """(model, None) for an installer the builder knows, or (None, the reason it can't be used).
+    The scanner's data source folder says which scanner it is for; then every file the recipes use
+    must be exactly the one they were made from."""
+    tw = os.path.join(payload, TWAIN)
+    found = sorted(d for d in os.listdir(tw) if d.endswith('.ds')) if os.path.isdir(tw) else []
+    if not found:
+        return None, "this isn't an Epson Scan installer"
+    for model in models():
+        if model['ds'] not in found:
+            continue
+        for rel, want in model['hashes'].items():
+            p = os.path.join(payload, ds_path(rel, model))
+            if not os.path.isfile(p):
+                return None, 'this installer has no ' + os.path.basename(rel)
+            if sha256(p) != want:
+                return None, '%s is a different version from the one the builder knows (Epson Scan 3.9.4)' % (
+                    os.path.basename(ds_path(rel, model)))
+        return model, None
+    name = found[0][:-3].replace('EPSON ', '').replace('_', '/')
+    return None, 'this is the installer for the %s, which the builder doesn\'t support yet' % name
 
 
 def thin_i386(src, dst):
@@ -97,12 +125,14 @@ def python_env(work):
     return env
 
 
-def convert_module(m, payload, work, core, env):
+def convert_module(m, payload, work, core, env, model):
     """one Epson engine: thin it to 32-bit Intel, read its symbols, translate it to C"""
+    if 'variants' in m:                                  # the engine differs between scanners
+        m = dict(m, **m['variants'][model['ice'] if m['module'] == 'ice' else model['id']])
     d = os.path.join(work, 'recomp', m['module'])
     os.makedirs(d, exist_ok=True)
     binp = os.path.join(d, m['binary'])
-    thin_i386(os.path.join(payload, m['source']), binp)
+    thin_i386(os.path.join(payload, ds_path(m['source'], model)), binp)
     rdir = os.path.join(HERE, 'recomp')
     py = sys.executable
     r = subprocess.run([py, os.path.join(rdir, 'machosyms.py'), binp, os.path.join(d, 'syms.txt'),
@@ -143,25 +173,106 @@ def convert_module(m, payload, work, core, env):
             txt = txt.replace(old, 'void %s_%s_orig(void) {' % (m['prefix'], a))
         open(out + '.part', 'w').write(txt)
     os.replace(out + '.part', out)
+    if m['module'] == 'ice':
+        ice_layout(binp, os.path.join(d, 'syms.txt'), os.path.join(d, 'imports.txt'),
+                   os.path.join(core, 'ice_layout.h'))
     return m['title']
 
 
-def make_resources(payload, res, env):
+# what each DIGITAL ICE import is, for the runtime (ice_rt.c's IK_ kinds)
+ICE_IMPORTS = {
+    '_free': 'FREE', '__ZdlPv': 'FREE', '__ZdlPvRKSt9nothrow_t': 'FREE',
+    '_malloc': 'MALLOC', '__Znwm': 'MALLOC', '__ZnwmRKSt9nothrow_t': 'MALLOC',
+    '_calloc': 'CALLOC', '_memcpy': 'MEMCPY', '_memset': 'MEMSET', '_log10': 'LOG10', '_log10f': 'LOG10F',
+    '_pow': 'POW', '_floorf': 'FLOORF', '_fopen': 'FOPEN', '_fclose': 'FCLOSE', '_fread': 'FREAD',
+    '_fwrite': 'FWRITE', '_fseek': 'FSEEK', '_ferror': 'FERROR', '_Gestalt': 'GESTALT',
+    '_puts': 'PRINT', '_putchar': 'PRINT', '_printf': 'PRINT',
+    '___cxa_allocate_exception': 'CXA_ALLOC', '___cxa_throw': 'CXA_THROW'}
+ICE_DATA_IMPORTS = ('__ZTIi', '___gxx_personality_v0', '__ZSt7nothrow')
+
+
+def ice_layout(binp, syms_path, imports_path, out):
+    """ice_layout.h: where this DIGITAL ICE engine's entry points and imports are"""
+    d = open(binp, 'rb').read()
+    ncmds = struct.unpack('<I', d[16:20])[0]
+    o, segs = 28, {}
+    for _ in range(ncmds):
+        cmd, size = struct.unpack('<II', d[o:o + 8])
+        if cmd == 1:
+            name = d[o + 8:o + 24].rstrip(b'\0').decode()
+            vmaddr, vmsize, fileoff = struct.unpack('<III', d[o + 24:o + 36])
+            if name != '__LINKEDIT' and vmaddr != fileoff:
+                raise RuntimeError('DIGITAL ICE: %s is not loaded at its file offset' % name)
+            segs[name] = (vmaddr, vmsize)
+        o += size
+    syms = {}
+    for line in open(syms_path):
+        p = line.split()
+        if len(p) == 2:
+            syms[p[1]] = int(p[0], 16)
+    entry = {}
+    for name in ('_DICEBegin', '_DICEProcess', '_DICEEnd'):
+        if name not in syms:
+            raise RuntimeError('DIGITAL ICE has no ' + name)
+        entry[name] = 'F_%x' % syms[name]
+    cases, data = [], []
+    for line in open(imports_path):
+        p = line.split()
+        if len(p) < 2:
+            continue
+        addr = int(p[0], 16)
+        if len(p) == 3 and p[2] == 'DATA':
+            if p[1] in ICE_DATA_IMPORTS:
+                data.append(addr)
+        elif p[1] in ICE_IMPORTS:
+            cases.append('    case 0x%Xu: return IK_%s;' % (addr, ICE_IMPORTS[p[1]]))
+    imp = segs['__IMPORT']
+    L = ['/* Generated by the builder from this scanner\'s DIGITAL ICE engine. */',
+         'void %s(void);  /* _DICEBegin */' % entry['_DICEBegin'],
+         'void %s(void);  /* _DICEProcess */' % entry['_DICEProcess'],
+         'void %s(void);  /* _DICEEnd */' % entry['_DICEEnd'],
+         '#define ICE_F_BEGIN %s' % entry['_DICEBegin'],
+         '#define ICE_F_PROCESS %s' % entry['_DICEProcess'],
+         '#define ICE_F_END %s' % entry['_DICEEnd'],
+         '#define ICE_IMAGE_END 0x%Xu' % (imp[0] + imp[1]),
+         '#define ICE_MIN_FILE 0x%Xu' % (imp[0] + imp[1]),
+         'static int ice_import_kind(uint32_t a)', '{', '    switch (a) {'] + cases + [
+         '    }', '    return IK_NONE;', '}',
+         'static const uint32_t ice_data_imports[] = { %s };' % ', '.join('0x%Xu' % a for a in data or [0])]
+    open(out, 'w').write('\n'.join(L) + '\n')
+
+
+# what the app needs to know about the scanner (Resources/model.json)
+APP_MODEL_KEYS = ('id', 'name', 'full', 'usb_pid', 'model_id', 'connection', 'interpreter', 'glass_mm',
+                  'film_ice', 'reflective_ice', 'focus')
+
+
+def make_resources(payload, res, env, model):
     man = manifest()
     os.makedirs(os.path.join(res, 'art'), exist_ok=True)
     for name, (rel, how) in man['copies'].items():
-        src = os.path.join(payload, rel)
+        src = os.path.join(payload, ds_path(rel, model))
         if how == 'thin':
             thin_i386(src, os.path.join(res, name))
         else:
             shutil.copyfile(src, os.path.join(res, name))
+    # the scanner's own colour profiles and frame detection data
+    shutil.copyfile(os.path.join(payload, model['icc_film']), os.path.join(res, 'ScannerFilm.icc'))
+    shutil.copyfile(os.path.join(payload, model['icc_reflective']), os.path.join(res, 'ScannerReflective.icc'))
+    if model.get('dti'):
+        shutil.copyfile(os.path.join(payload, ds_path(model['dti'], model)),
+                        os.path.join(res, os.path.basename(model['dti'])))
+    info = {k: model.get(k) for k in APP_MODEL_KEYS}
+    info['prefs_folder'] = 'ES%04X' % int(model['model_id'], 16)
+    json.dump(info, open(os.path.join(res, 'model.json'), 'w'), indent=1)
     hdst = os.path.join(res, 'Help')
     if os.path.isdir(hdst):
         shutil.rmtree(hdst)
-    shutil.copytree(os.path.join(payload, man['help']), hdst, ignore=shutil.ignore_patterns('._*', '.DS_Store'))
+    shutil.copytree(os.path.join(payload, ds_path(man['help'], model)), hdst,
+                    ignore=shutil.ignore_patterns('._*', '.DS_Store'))
     # window layouts (the original dialog resources -> JSON)
     lay = os.path.join(HERE, 'layouts')
-    e = dict(env, ES_PAYLOAD=payload, ES_OUT=res)
+    e = dict(env, ES_PAYLOAD=payload, ES_OUT=res, ES_DS=model['ds'])
     for script in ('export_layout2', 'export_preview', 'export_save', 'export_ts', 'export_config', 'export_modes',
                    'export_tc', 'export_ia', 'export_cp', 'export_ha'):
         r = subprocess.run([sys.executable, os.path.join(lay, script + '.py')], cwd=lay, capture_output=True,
@@ -169,7 +280,7 @@ def make_resources(payload, res, env):
         if r.returncode:
             raise RuntimeError('window layout %s: %s' % (script, r.stderr[-400:]))
     # artwork (cicn / PICT / icl8 -> PNG)
-    files = {k: macres.open_rsrc(os.path.join(payload, v)) for k, v in man['art_files'].items()}
+    files = {k: macres.open_rsrc(os.path.join(payload, ds_path(v, model))) for k, v in man['art_files'].items()}
     for name, (tag, rtype, rid) in man['art'].items():
         rf = files[tag]
         data = rf[rtype.encode()][rid].data
@@ -183,15 +294,17 @@ def make_resources(payload, res, env):
         macgfx.write_png(img, os.path.join(res, 'art', name))
 
 
-def make_tables(payload, app, work):
+def make_tables(payload, app, work, model):
     man = manifest()
     gen = os.path.join(HERE, 'gen')
     sys.path.insert(0, gen)
     import gen_tables
     import strings_gen
+    os.environ['ES_DS'] = model['ds']                  # strings_gen reads the scanner's own resources
     pdflib = os.path.join(work, 'PDFLib.i386')
-    thin_i386(os.path.join(payload, man['copies']['PDFLib_i386'][0]), pdflib)
-    gen_tables.hrd_header(os.path.join(payload, man['hrd']), os.path.join(app, 'src', 'core', 'es_hrd_tables.h'))
+    thin_i386(os.path.join(payload, ds_path(man['copies']['PDFLib_i386'][0], model)), pdflib)
+    gen_tables.hrd_header(os.path.join(payload, ds_path(model['hrd'], model)),
+                          os.path.join(app, 'src', 'core', 'es_hrd_tables.h'), model['name'])
     gen_tables.pdf_header(pdflib, os.path.join(app, 'src', 'core', 'es_pdf_tables.h'))
     strings_gen.generate(payload, os.path.join(gen, 'strings.json'), os.path.join(app, 'src', 'es_strings.h'))
 
@@ -200,8 +313,8 @@ def cmd_check(src):
     work = tempfile.mkdtemp(prefix='scannerbuilder-')
     try:
         payload = extract.open_installer(src, os.path.join(work, 'payload'))
-        why = verify(payload)
-        say('CHECK', 'wrong ' + why if why else 'ok')
+        model, why = identify(payload)
+        say('CHECK', 'wrong ' + why if why else 'ok ' + model['name'])
     except extract.InstallerError as e:
         say('CHECK', 'wrong ' + str(e))
     finally:
@@ -213,28 +326,29 @@ def cmd_build(src, out_dir, compile_app=True):
     try:
         say('STEP', 1, STEPS[0])
         payload = extract.open_installer(src, os.path.join(work, 'payload'))
-        why = verify(payload)
+        model, why = identify(payload)
         if why:
-            say('FAIL', "That isn't the right installer: " + why)
+            say('FAIL', "That installer can't be used: " + why)
             return 2
+        say('LOG', 'Installer: ' + model['product'])
         say('STEP', 2, STEPS[1])
         app = os.path.join(work, 'EpsonScanApp')
         shutil.copytree(os.path.join(ROOT, 'app'), app)
         env = python_env(work)
-        make_tables(payload, app, work)
+        make_tables(payload, app, work, model)
         say('STEP', 3, STEPS[2])
         mods = json.load(open(os.path.join(HERE, 'recipes.json')))['modules']
         core = os.path.join(app, 'src', 'core')
         done = 0
         jobs = max(1, min(len(mods), (os.cpu_count() or 2)))
         with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-            futs = [pool.submit(convert_module, m, payload, work, core, env) for m in mods]
+            futs = [pool.submit(convert_module, m, payload, work, core, env, model) for m in mods]
             for f in concurrent.futures.as_completed(futs):
                 title = f.result()
                 done += 1
                 say('PART', done, len(mods), 'Converted ' + title)
         say('STEP', 4, STEPS[3])
-        make_resources(payload, os.path.join(app, 'Resources'), env)
+        make_resources(payload, os.path.join(app, 'Resources'), env, model)
         say('STEP', 5, STEPS[4])
         if not compile_app:
             dst = os.path.join(out_dir, 'EpsonScanApp')
@@ -271,7 +385,7 @@ def cmd_build(src, out_dir, compile_app=True):
         say('DONE', dst)
         return 0
     except extract.InstallerError as e:
-        say('FAIL', "That isn't the right installer: " + str(e))
+        say('FAIL', "That installer can't be used: " + str(e))
         return 2
     except Exception as e:
         for line in traceback.format_exc().splitlines():

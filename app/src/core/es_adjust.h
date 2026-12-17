@@ -42,6 +42,10 @@ int es_descreen_file(const char *engine, const char *in_raw, int in_w, int in_h,
 /* The resolutions Epson scans at for a requested one (Device Control GetResolution with the
  * V550's tables; DIGITAL ICE uses its own). X and Y can differ (e.g. 300 dpi -> 400 x 320). */
 int es_scan_resolution(int film, int ice, int dpi, int *scan_x, int *scan_y);
+/* The scanner's red-correction matrix from its hardware file: 0 flatbed, 1 positive film, 2 negative film. */
+void es_red_matrix(int which, double out[9]);
+/* The scanner's colour-correction matrix from its hardware file (same choices). */
+void es_profile_matrix(int which, double out[9]);
 /* Epson's Resize filter from the scanned size to the requested one (1 or 3 samples, 8/16 bits). */
 int es_resize_file(const char *engine, const char *in_raw, int in_w, int in_h, const char *out_raw,
                    int out_w, int out_h, int spp, int bits16, char *err, size_t errlen);

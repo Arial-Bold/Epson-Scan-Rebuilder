@@ -1,9 +1,11 @@
 /*
- * es_scanner.c — Epson Perfection V550 scanner engine for EPSON Scan (rebuild).
+ * es_scanner.c — Epson Perfection scanner engine for EPSON Scan (rebuild).
  *
- * Drives the scanner through Epson's own 64-bit "Interpreter EB" plugin
- * (installed by the Epson Scanner ICA driver), speaking ESC/I to it, with the
- * workarounds found while bringing the V550 up on Apple Silicon:
+ * Speaks ESC/I to the scanner. Scanners like the V550 need Epson's own 64-bit
+ * "Interpreter" plugin from the Epson Scanner ICA driver (the plugin turns ESC/I
+ * into the scanner's own protocol); scanners like the V700/V750 understand
+ * ESC/I themselves, so the commands go straight over USB (es_configure says
+ * which). The workarounds found while bringing the V550 up on Apple Silicon:
  *   - gamma must be a user-defined curve (3/4) and linear curves uploaded
  *   - only certain hardware resolutions are accepted (infrared: 800/1600/3200)
  *   - fast preview mode + film light makes the plugin loop forever
@@ -47,7 +49,19 @@ static int es_fprintf(FILE *f, const char *fmt, ...)
 #define fprintf es_fprintf
 
 #define EPSON_VID 0x04B8
-#define V550_PID  0x013B
+
+/* the scanner this app was built for (es_configure); the V550 by default */
+static uint16_t g_pid = 0x013B;
+static char g_interp[16] = "EB";        /* Interpreter plugin ID; "" = ESC/I straight over USB */
+static char g_name[64] = "Perfection V550";
+static bool direct(void) { return !g_interp[0]; }
+
+void es_configure(uint16_t usb_pid, const char *interpreter_id, const char *name)
+{
+    g_pid = usb_pid;
+    snprintf(g_interp, sizeof g_interp, "%s", interpreter_id ? interpreter_id : "");
+    snprintf(g_name, sizeof g_name, "%s", name ? name : "scanner");
+}
 
 /* ESC/I control bytes */
 #define STX 0x02
@@ -97,13 +111,13 @@ typedef struct {
 
 static USBConn g_usb;
 
-static io_service_t find_v550(void)
+static io_service_t find_scanner(void)
 {
     const char *classes[] = { "IOUSBHostDevice", "IOUSBDevice" };
     for (int i = 0; i < 2; i++) {
         CFMutableDictionaryRef m = IOServiceMatching(classes[i]);
         if (!m) continue;
-        SInt32 vid = EPSON_VID, pid = V550_PID;
+        SInt32 vid = EPSON_VID, pid = g_pid;
         CFNumberRef nv = CFNumberCreate(NULL, kCFNumberSInt32Type, &vid);
         CFNumberRef np = CFNumberCreate(NULL, kCFNumberSInt32Type, &pid);
         CFDictionarySetValue(m, CFSTR("idVendor"), nv);
@@ -118,9 +132,9 @@ static io_service_t find_v550(void)
 
 static bool usb_open(void)
 {
-    io_service_t svc = find_v550();
+    io_service_t svc = find_scanner();
     if (!svc) {
-        fprintf(stderr, "error: Perfection V550 (04B8:013B) not found. Is it plugged in and switched on?\n");
+        fprintf(stderr, "error: %s (04B8:%04X) not found. Is it plugged in and switched on?\n", g_name, g_pid);
         return false;
     }
 
@@ -272,8 +286,8 @@ static IOReturn usb_write(const uint8_t *buf, uint32_t len)
 }
 
 /* One bulk read, like Epson's own readPipeToBuffer: it ends at `len` bytes
- * or at a short packet. */
-static IOReturn usb_read(uint8_t *buf, uint32_t len)
+ * or at a short packet. `got` (if given) is how many bytes came. */
+static IOReturn usb_read_n(uint8_t *buf, uint32_t len, uint32_t *got)
 {
     UInt32 n = len;
     IOReturn kr = (*g_usb.intf)->ReadPipeTO(g_usb.intf, g_usb.pipeIn, buf, &n,
@@ -286,7 +300,26 @@ static IOReturn usb_read(uint8_t *buf, uint32_t len)
     }
     if (!kr && n != len && g_verbose > 1)
         fprintf(stderr, "  usb: short read %u of %u\n", (unsigned)n, len);
+    if (got) *got = kr ? 0 : (uint32_t)n;
     return kr;
+}
+
+static IOReturn usb_read(uint8_t *buf, uint32_t len) { return usb_read_n(buf, len, NULL); }
+
+/* ESC/I straight over USB: keep reading until all `len` bytes are in (a scanner
+ * can send a reply in several packets) */
+static IOReturn usb_read_all(uint8_t *buf, uint32_t len)
+{
+    uint32_t have = 0;
+    int empty = 0;
+    while (have < len) {
+        uint32_t got = 0;
+        IOReturn kr = usb_read_n(buf + have, len - have, &got);
+        if (kr) return kr;
+        if (!got && ++empty > 50) return kIOReturnTimeout;
+        have += got;
+    }
+    return kIOReturnSuccess;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -334,7 +367,7 @@ static unsigned char cb_read(unsigned char *buf, unsigned int len, void *ctx, un
     (void)ctx;
     bool quiet = g_lastWasStatusPoll && g_verbose < 2;   /* status polls only at -vv */
     if (g_verbose && !quiet) fprintf(stderr, "  usb read  %u bytes...\n", len);
-    IOReturn kr = usb_read(buf, len);
+    IOReturn kr = direct() ? usb_read_all(buf, len) : usb_read(buf, len);
     if (!kr && !quiet) hexdump("usb<", buf, len);
     if (!kr && !g_lastWasStatusPoll) g_lastTraffic = elapsed();
     if (!kr && g_lastWasStatusPoll) {
@@ -459,6 +492,15 @@ static void int_stop(void)
 static bool esc_write(const uint8_t *b, uint32_t n)
 {
     hexdump("->", b, n);
+    if (direct()) {
+        unsigned short e = 0;
+        if (!cb_write((unsigned char *)b, n, NULL, &e)) {
+            fprintf(stderr, "error: the scanner stopped answering (USB write failed). Check the cable and "
+                            "that the scanner is on, then try again\n");
+            return false;
+        }
+        return true;
+    }
     if (!g_int.write((unsigned char *)b, n)) {
         report_int_error("INTWrite failed");
         return false;
@@ -468,6 +510,16 @@ static bool esc_write(const uint8_t *b, uint32_t n)
 
 static bool esc_read(uint8_t *b, uint32_t n, bool dump)
 {
+    if (direct()) {
+        unsigned short e = 0;
+        if (!cb_read(b, n, NULL, &e)) {
+            fprintf(stderr, "error: The scanner stopped answering (USB read failed). If its light is flashing, "
+                            "or it was only just switched on, wait until the light stays green and try again\n");
+            return false;
+        }
+        if (dump) hexdump("<-", b, n);
+        return true;
+    }
     if (!g_int.read(b, n)) {
         report_int_error("The scanner stopped answering (INTRead failed). If its light is flashing orange, "
                          "or it was only just switched on, wait until the light stays green and try again");
@@ -666,18 +718,19 @@ static bool do_scan(const Identity *id, ScanOpts *in, es_data_fn data, es_progre
 {
     ScanOpts opts = *in;
     const ScanOpts *o = &opts;
-    if (!in->exact) opts.res = in->mode == MODE_IR ? infrared_res(in->res) : hardware_res(in->res);
+    /* the plugin's resolution limits; a scanner that speaks ESC/I itself takes what it's asked for */
+    if (!in->exact && !direct()) opts.res = in->mode == MODE_IR ? infrared_res(in->res) : hardware_res(in->res);
     /* Epson's GetResolution can pick a different sub-scan (Y) resolution, e.g. 400 x 320 */
     int resY = in->exact && in->res_y > 0 ? in->res_y : opts.res;
-    if (opts.source == SRC_FILM && opts.preview) {
+    if (opts.source == SRC_FILM && opts.preview && !direct()) {
         /* Epson's V550 plugin loops forever in Set_CCD_Mode when the
          * high-speed (preview) mode is combined with the film light. */
         printf("Note: fast preview mode doesn't work with film; using normal speed.\n");
         opts.preview = false;
     }
     if (opts.res != in->res)
-        printf("Note: %d dpi isn't a V550 hardware resolution; scanning at %d dpi.\n",
-               in->res, opts.res);
+        printf("Note: %d dpi isn't a %s hardware resolution; scanning at %d dpi.\n",
+               in->res, g_name, opts.res);
 
     if (o->mode == MODE_IR && o->source != SRC_FILM) {
         fprintf(stderr, "error: infrared scanning only works with the film holder (--source film)\n");
@@ -729,10 +782,12 @@ static bool do_scan(const Identity *id, ScanOpts *in, es_data_fn data, es_progre
     put32(p + 20, h);
     p[24] = o->mode == MODE_COLOR ? 0x13 : 0x00;           /* RGB pixel order / mono */
     p[25] = (uint8_t)o->depth;
-    p[26] = o->source == SRC_FILM ? (o->mode == MODE_IR ? 3 : 1) : 0;
+    /* option unit: 1 = film light. The V550 plugin takes infrared as unit 3; a scanner that speaks
+     * ESC/I itself scans infrared as a gray film scan after ESC # (as SANE's epson2 backend does) */
+    p[26] = o->source == SRC_FILM ? (o->mode == MODE_IR && !direct() ? 3 : 1) : 0;
     p[27] = o->preview ? 1 : 0;
     p[28] = (uint8_t)lines;
-    p[29] = 0x03;   /* gamma: the plugin only accepts 3 or 4 (user-defined curves) */
+    p[29] = 0x03;   /* gamma: user-defined curves (the V550 plugin only accepts 3 or 4) */
     if (o->source == SRC_FILM) p[37] = (uint8_t)o->film;
     if (g_verbose) print_params("Sending scan parameters:", p);
 
@@ -899,12 +954,35 @@ static bool ensure_film_area(void)
     return false;
 }
 
+/* ESC/I straight over USB: ESC @ puts the scanner back to its power-on state */
+static bool direct_start(void)
+{
+    const uint8_t c[2] = { ESC, '@' };
+    int r = cmd_simple(c, 2);
+    if (r < 0) return false;
+    if (r > 0) fprintf(stderr, "note: the scanner refused ESC @ (initialize); carrying on\n");
+    return true;
+}
+
 int es_open(const char *plugin_path)
 {
     g_err[0] = 0;
     if (g_open) return 0;
-    if (!int_load(plugin_path ? plugin_path : ES_DEFAULT_PLUGIN)) {
-        if (!g_err[0]) snprintf(g_err, sizeof g_err, "couldn't load Epson's V550 plugin");
+    if (direct()) {
+        if (!usb_open()) { usb_close(); return -1; }
+        if (!direct_start() || !get_identity(&g_id)) { usb_close(); return -1; }
+        fprintf(stderr, "Scanner: %s, ESC/I level %c%c, %u dpi basic, %u dpi max, film area %u x %u\n",
+                g_id.model, g_id.level[0], g_id.level[1], g_id.basic, g_id.maxRes, g_id.tpuW, g_id.tpuH);
+        remember_tpu(&g_id);
+        if (g_id.tpuW) save_tpu(g_id.tpuW, g_id.tpuH);
+        g_open = true;
+        return 0;
+    }
+    char def[256];
+    snprintf(def, sizeof def, "/Library/Image Capture/Devices/EPSON Scanner.app/Contents/PlugIns/Interpreter %s.bundle",
+             g_interp);
+    if (!int_load(plugin_path ? plugin_path : def)) {
+        if (!g_err[0]) snprintf(g_err, sizeof g_err, "couldn't load Epson's %s plugin", g_name);
         return -1;
     }
     if (!usb_open()) { usb_close(); return -1; }
@@ -919,7 +997,7 @@ int es_open(const char *plugin_path)
 void es_close(void)
 {
     if (!g_open) return;
-    int_stop();
+    if (!direct()) int_stop();
     usb_close();
     g_open = false;
 }
@@ -980,8 +1058,8 @@ int es_scan(const ESScanParams *p, es_data_fn data, es_progress_fn progress, voi
     }
     if (!ok && !g_cancel && strstr(g_err, "fatal error at start")) {
         /* The scanner sometimes refuses the first scan after sitting idle or after the
-         * lid/holder was moved. Re-initialize it (reloads the firmware, re-homes the
-         * carriage) and try once more before giving up. */
+         * lid/holder was moved. Re-initialize it (the V550 reloads its firmware and
+         * re-homes the carriage) and try once more before giving up. */
         fprintf(stderr, "Scanner refused to start; re-initializing and retrying once.\n");
         es_close();
         if (es_open(NULL) == 0) {

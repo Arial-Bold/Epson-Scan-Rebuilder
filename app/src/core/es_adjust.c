@@ -61,6 +61,20 @@ static int res_lookup(const ResRow *t, size_t n, int dpi)
     return -1;
 }
 
+/* the scanner's red-correction matrix (HRD "red profile matrix"): 0 flatbed, 1 positive film, 2 negative film */
+void es_red_matrix(int which, double out[9])
+{
+    if (which < 0 || which > 2) which = 0;
+    memcpy(out, kRedMatrix[which], sizeof kRedMatrix[which]);
+}
+
+/* the scanner's colour-correction matrix (HRD "profile matrix"), same choices as es_red_matrix */
+void es_profile_matrix(int which, double out[9])
+{
+    if (which < 0 || which > 2) which = 0;
+    memcpy(out, kProfileMatrix[which], sizeof kProfileMatrix[which]);
+}
+
 /* PMDD::GeneralCmd::GetResolution / GetDICEResolution */
 int es_scan_resolution(int film, int ice, int dpi, int *scan_x, int *scan_y)
 {

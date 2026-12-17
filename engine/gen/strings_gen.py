@@ -7,14 +7,18 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import macres  # noqa: E402
 
-DS = 'Library/Image Capture/TWAIN Data Sources/EPSON Perfection V550.ds/Contents/PlugIns/'
+
+
+def ds(rel):
+    """a path with {DS} for the scanner's data source folder (ES_DS, e.g. "EPSON Perfection V550.ds")"""
+    return rel.replace('{DS}', os.environ.get('ES_DS', 'EPSON Perfection V550.ds'))
 
 
 def string_lists(payload, files):
     """{tag: {id: [strings]}} for the resource files named in the recipe"""
     out = {}
     for tag, rel in files.items():
-        r = macres.open_rsrc(os.path.join(payload, rel))
+        r = macres.open_rsrc(os.path.join(payload, ds(rel)))
         lists = {}
         for rid, res in r[b'STR#'].items():
             d = res.data

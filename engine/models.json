@@ -1,0 +1,91 @@
+{
+ "models": [
+  {
+   "id": "V550",
+   "ds": "EPSON Perfection V550.ds",
+   "name": "Perfection V550",
+   "full": "Epson Perfection V550 Photo",
+   "product": "Epson Scan 3.9.4 for the Perfection V550 (PERV550_WW_OSX_3940_41.dmg)",
+   "usb_pid": "0x013B",
+   "model_id": "0xEB",
+   "connection": "interpreter",
+   "interpreter": "EB",
+   "hrd": "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/Resources/essys/EPSON Scan ES00EB HRD",
+   "icc_film": "Library/ColorSync/Profiles/PERV550F.ICC",
+   "icc_reflective": "Library/ColorSync/Profiles/PERV550R.ICC",
+   "dti": "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/ES00EB.dti",
+   "ice": "V550",
+   "glass_mm": [
+    216,
+    297
+   ],
+   "film_ice": true,
+   "reflective_ice": false,
+   "focus": false,
+   "hashes": {
+    "Applications/Epson Software/EPSON Scan.app/Contents/Resources/BundleIcon.icns": "cd854c935ed9b69b89e1baee893691400418170fc66fe93988bd5e83ace43984",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/DTR.bundle/Contents/MacOS/DTR": "f803df347c3a72645303a877ff5cac3b20510c1fa7533d5c657aa9955c2ddf1f",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/DTR2.bundle/Contents/MacOS/DTR2": "3afb876e1c4c2ba90fbe9192642d271f0bced9a23ed802db2941fec651c4e3c3",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/Digital ICE.bundle/Contents/MacOS/Digital ICE": "6ad879176cbaacb21c238358761d51064df55f43fca2607a1a3824514bd315c5",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/EsDDC.bundle/Contents/MacOS/EsDDC": "1ef83baa2bbd9d2c013ca00352c3cb1a70873051e19fbe63c204121985befbb7",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/EsDDC.bundle/Contents/MacOS/EsDDC.prm": "52676593613872322e9e14c6b2d4b05704b721ba9585614eef4c6bb168d05336",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/EsDDE.bundle/Contents/MacOS/EsDDE": "a2c1c4bbe04e3b2c0ab951f1cae1b925a5a5f67f3d24db965589d5142c67695b",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/EsDDE.bundle/Contents/MacOS/EsDDE.prm": "fc471154291553856d806dc0c9bdb437ac758a678147181a41bbc9f1d96d4023",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/FIT.bundle/Contents/MacOS/FIT": "bfb57d74ee0405ea3557a79c2481a0f232e6f5171681484315adb0366932c55a",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/File Format/PDFLib.bundle/Contents/MacOS/PDFLib": "81d587284e779973a8b5031ea83a5f297a8aae5eb26e065a01acb5a3f3d09c75",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/File Format/PIM JPEG Support.bundle/Contents/MacOS/PIM JPEG Support": "f58c925e3d3a4e71ba2f9bfa3620be58cd5ac9b3dbe3ac47902bd865c1ac728e",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/File Format/PIM TIFF Support.bundle/Contents/MacOS/PIM TIFF Support": "2faf9621d20d09a3c146a2be8840e29ea12307f35934e49f454ce955aced2eb3",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/Image Control.bundle/Contents/MacOS/Image Control": "24a63a0e5cf5d5be99bd0871e1705feb7e17b364588c549f919a089a97185582",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/Image Filter.bundle/Contents/MacOS/Image Filter": "d61af11fda4d36d5e2dfac864b91b383380c81c84af73dcee478e4f4604d925e",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/UI.bundle/Contents/MacOS/UI": "1bbddf2e838b98a7d62670d7791591ae32449e3f09e3487b080f3549f737df6a",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/Resources/essys/EPSON Scan ES00EB HRD": "c47dd34c1c6812f9a6b1a9676868346ce3fd65adb973099cadfed6110b86e9cc",
+    "Library/ColorSync/Profiles/PERV550F.ICC": "c13516f0e24d0fb9534c62ce135efea3f049e7cff33866c10a770e5d5dce6a19",
+    "Library/ColorSync/Profiles/PERV550R.ICC": "c3fe96d7249bec46d70c698704376cf3538bd05f1e5ea929ccd1a2353443e800",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/ES00EB.dti": "e580e9fec38aeac0dacbca06399e71d1c94ee9b03ee785f83680b743a5ea53a3"
+   }
+  },
+  {
+   "id": "V700",
+   "ds": "EPSON Perfection V700_V750.ds",
+   "name": "Perfection V700/V750",
+   "full": "Epson Perfection V700 Photo / V750 Pro",
+   "product": "Epson Scan 3.9.4 for the Perfection V700/V750 (PERV700_WW_OSX_3940_41.dmg)",
+   "usb_pid": "0x012C",
+   "model_id": "0x63",
+   "connection": "usb",
+   "interpreter": null,
+   "hrd": "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/Resources/essys/EPSON Scan ES0063 HRD",
+   "icc_film": "Library/ColorSync/Profiles/Perfection V700 film",
+   "icc_reflective": "Library/ColorSync/Profiles/Perfection V700 ref",
+   "dti": null,
+   "ice": "V700",
+   "glass_mm": [
+    216,
+    297
+   ],
+   "film_ice": true,
+   "reflective_ice": false,
+   "focus": false,
+   "hashes": {
+    "Applications/Epson Software/EPSON Scan.app/Contents/Resources/BundleIcon.icns": "cd854c935ed9b69b89e1baee893691400418170fc66fe93988bd5e83ace43984",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/DTR.bundle/Contents/MacOS/DTR": "9f8c5a1f482efd7d7eb68d54374d5da080c0374c8a6287f5f074bbe50fdd57d1",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/DTR2.bundle/Contents/MacOS/DTR2": "dcbbddb5e88152e65e45131058060508866daa969d57cfb60a704694899bd68e",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/Digital ICE.bundle/Contents/MacOS/Digital ICE": "69fc72c6382bca19fb609250f8fa394a12cb8c0bfb3c81fe994b1d836e79a9ab",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/EsDDC.bundle/Contents/MacOS/EsDDC": "fa868b0728878ed52721e26ab3da14b101178e8c7b6986177dc5b965e0e26f7b",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/EsDDC.bundle/Contents/MacOS/EsDDC.prm": "52676593613872322e9e14c6b2d4b05704b721ba9585614eef4c6bb168d05336",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/EsDDE.bundle/Contents/MacOS/EsDDE": "0c19e1e380042fd43f6022498f4477e591004cf663e8454a3e05cb6218cab939",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/EsDDE.bundle/Contents/MacOS/EsDDE.prm": "fc471154291553856d806dc0c9bdb437ac758a678147181a41bbc9f1d96d4023",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/FIT.bundle/Contents/MacOS/FIT": "29675b45227f05353b588e3d3bd2ee5cbf1f0b51559b69701e68b4217894ea2c",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/File Format/PDFLib.bundle/Contents/MacOS/PDFLib": "acea5c8492547942a3306b063fb2c9a096b85b5989153c486902d743f73fc19f",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/File Format/PIM JPEG Support.bundle/Contents/MacOS/PIM JPEG Support": "4546b6b984a004350381544b2dfe81ec37956d2f47cf35fbe5dabc35dc4bff19",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/File Format/PIM TIFF Support.bundle/Contents/MacOS/PIM TIFF Support": "e74b5a4f9864d81377a1481a1f838826f3020fd934f97e533178377cb32afb55",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/Image Control.bundle/Contents/MacOS/Image Control": "6484511623464b2f439a4b62fde6f3a552fd4f3f41953aaafc2164b434725b34",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/Image Filter.bundle/Contents/MacOS/Image Filter": "a8a5b12b7082113b0f563142ec6494a5caa13171bc50dcba5b3501cbb7a6d3ca",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/PlugIns/UI.bundle/Contents/MacOS/UI": "6b514d8cf1bb3e0da8892a9e2aa13549c17c84be6a6acc41a13e10de593da735",
+    "Library/Image Capture/TWAIN Data Sources/{DS}/Contents/Resources/essys/EPSON Scan ES0063 HRD": "46977a585fa1d95ee23defb8ed3ff25f61895764a2ef3c3570435783bbd4b8dc",
+    "Library/ColorSync/Profiles/Perfection V700 film": "77ef44cd1e63bbb18c5d11c0141a464d6a9966e42c0e4daf61bf678091397eee",
+    "Library/ColorSync/Profiles/Perfection V700 ref": "3c054c823f05e41d1e29bade1c7582157b910f9ea206ff3fa81c4fce1593e3fc"
+   }
+  }
+ ]
+}

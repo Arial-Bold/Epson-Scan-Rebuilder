@@ -15,7 +15,7 @@ struct RootView: View {
             case .welcome: WelcomeView(model: model)
             case .needTools: ToolsView(model: model)
             case .checking: CheckingView()
-            case .ready(let url): ReadyView(model: model, installer: url)
+            case .ready(let url, let scanner): ReadyView(model: model, installer: url, scanner: scanner)
             case .wrong(_, let reason): WrongView(model: model, reason: reason)
             case .building: BuildingView(model: model)
             case .done(let app): DoneView(model: model, app: app)
@@ -105,14 +105,14 @@ struct WelcomeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Header(symbol: "scanner", title: "Build the scanner app", subtitle: "For the Epson Perfection V550 on Apple Silicon Macs")
+            Header(symbol: "scanner", title: "Build the scanner app", subtitle: "For the Epson Perfection V550, V700 and V750 on Apple Silicon Macs")
             Text("This makes a native version of Epson Scan 3.9.4 from Epson's own installer. Nothing from Epson comes with this builder — it all comes from the installer you download.")
                 .font(.system(size: 13)).foregroundColor(bodyText).fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    NumberedStep(n: 1, text: "Download Epson Scan 3.9.4 for the Perfection V550.")
+                    NumberedStep(n: 1, text: "Download Epson Scan 3.9.4 for your scanner.")
                     Spacer()
-                    SecondaryButton(title: "Open Epson's download page ↗") { NSWorkspace.shared.open(BuilderModel.downloadPage) }
+                    DownloadButtons()
                 }
                 NumberedStep(n: 2, text: "Drop the installer below.")
                 NumberedStep(n: 3, text: "Click Build. It takes a few minutes.")
@@ -208,14 +208,26 @@ struct CheckRow: View {
     }
 }
 
+/// one "↗" button per scanner, each opening that scanner's page on Epson's site
+struct DownloadButtons: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(BuilderModel.downloadPages) { page in
+                SecondaryButton(title: page.name + " ↗") { NSWorkspace.shared.open(page.url) }
+            }
+        }
+    }
+}
+
 struct ReadyView: View {
     @ObservedObject var model: BuilderModel
     var installer: URL
+    var scanner: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             Header(symbol: "checkmark", title: "Ready to build", subtitle: "Everything the builder needs is here.")
-            CheckRow(title: "Epson Scan 3.9.4 installer", subtitle: "For the Perfection V550 · the version this builder knows", status: "Recognized")
+            CheckRow(title: "Epson Scan 3.9.4 installer", subtitle: "For \(scanner) · the version this builder knows", status: "Recognized")
             CheckRow(title: "Apple Command Line Tools", subtitle: "Used to compile the app on this Mac", status: "Installed")
             Spacer()
             Text("Building takes a few minutes. You can keep using your Mac while it works.").font(.system(size: 12)).foregroundColor(secondaryText)
@@ -235,13 +247,13 @@ struct WrongView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             Header(symbol: "exclamationmark", tint: Color(red: 1, green: 0.62, blue: 0.04),
-                   title: "That isn't the right installer", subtitle: "The builder only works with one exact version.")
-            Text("This file is a different version of Epson Scan, or a different scanner's installer. Download Epson Scan 3.9.4 for the Perfection V550 from Epson's support site, then drop that file here.")
+                   title: "That installer can't be used", subtitle: "The builder only works with exact versions it knows.")
+            Text("This file is a different version of Epson Scan, or the installer for a scanner the builder doesn't support yet. Download Epson Scan 3.9.4 for the Perfection V550, V700 or V750 from Epson's support site, then drop that file here.")
                 .font(.system(size: 13)).foregroundColor(bodyText).fixedSize(horizontal: false, vertical: true)
             Text("Details: " + reason).font(.system(size: 12)).foregroundColor(secondaryText)
             Spacer()
             HStack {
-                SecondaryButton(title: "Open Epson's download page ↗") { NSWorkspace.shared.open(BuilderModel.downloadPage) }
+                DownloadButtons()
                 Spacer()
                 PrimaryButton(title: "Choose Another File…") { model.chooseFile() }
             }

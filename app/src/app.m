@@ -32,6 +32,59 @@
 
 static NSString *const kThemeDefault = @"UseNativeControls";
 
+#pragma mark - The scanner this app was built for
+
+/* Resources/model.json, written by the builder from the installer it was given: which scanner,
+ * how to reach it, and what it has. Without it the app is the V550's. */
+static NSDictionary *ESModelInfo(void)
+{
+    static NSDictionary *info;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSString *p = [[NSBundle mainBundle] pathForResource:@"model" ofType:@"json"];
+        NSData *d = p ? [NSData dataWithContentsOfFile:p] : nil;
+        id j = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+        info = [j isKindOfClass:[NSDictionary class]] ? j : @{
+            @"id": @"V550", @"name": @"Perfection V550", @"usb_pid": @"0x013B", @"model_id": @"0xEB",
+            @"connection": @"interpreter", @"interpreter": @"EB", @"glass_mm": @[ @216, @297 ],
+            @"film_ice": @YES, @"reflective_ice": @NO, @"focus": @NO, @"prefs_folder": @"ES00EB" };
+    });
+    return info;
+}
+
+static unsigned ESModelHex(NSString *key)
+{
+    unsigned v = 0;
+    id s = ESModelInfo()[key];
+    if ([s isKindOfClass:[NSString class]]) [[NSScanner scannerWithString:s] scanHexInt:&v];
+    return v;
+}
+
+static NSString *ESModelName(void) { return ESModelInfo()[@"name"] ?: @"Perfection V550"; }
+/* Epson's model ID (0xEB for the V550): its device files are "EPSON Scan ES00EB HRD", ES00EB.dti */
+static int ESModelID(void) { return (int)ESModelHex(@"model_id") ?: 0xEB; }
+static BOOL ESModelHas(NSString *key) { return [ESModelInfo()[key] boolValue]; }
+/* the flatbed glass in mm */
+static NSSize ESGlassMM(void)
+{
+    NSArray *g = ESModelInfo()[@"glass_mm"];
+    return g.count == 2 ? NSMakeSize([g[0] doubleValue], [g[1] doubleValue]) : NSMakeSize(216, 297);
+}
+/* the scanner's own colour profile (Epson's PERV550F/R.ICC, "Perfection V700 film/ref", ...) */
+static NSString *ESScannerICC(BOOL film)
+{
+    return [[NSBundle mainBundle] pathForResource:film ? @"ScannerFilm" : @"ScannerReflective" ofType:@"icc"];
+}
+
+/* tell the scanner engine which scanner to talk to, and how */
+static void ESConfigureScanner(void)
+{
+    NSDictionary *m = ESModelInfo();
+    BOOL usb = [m[@"connection"] isEqual:@"usb"];
+    NSString *interp = usb ? nil : ([m[@"interpreter"] isKindOfClass:[NSString class]] ? m[@"interpreter"] : @"EB");
+    es_configure((uint16_t)(ESModelHex(@"usb_pid") ?: 0x013B), interp.UTF8String, ESModelName().UTF8String);
+}
+
 /* Configuration > Color: 0 Color Control, 1 ColorSync, 2 No Color Correction */
 static int ESColorMgr(void)
 {
@@ -40,7 +93,7 @@ static int ESColorMgr(void)
 }
 
 /* The screen gamma Epson's processing aims at: Display Gamma for Color Control; ColorSync
- * works on gamma 1.8 data (what PERV550R/F.ICC are built for) */
+ * works on gamma 1.8 data (what the scanner's ICC profiles are built for) */
 static int ESScreenGamma10(void)
 {
     if (ESColorMgr() == 1) return 18;
@@ -2001,14 +2054,8 @@ static void ESLevels(const uint8_t *rgb, int w, int h, NSArray<NSValue *> *areas
 /* ------------------------------------------------------------------------ */
 #pragma mark - Epson FIT (auto exposure / film color)
 
-/* Red-correction matrices from the V550's hardware data file
- * (EPSON Scan ES00EB HRD, "red profile matrix" records, x10000 integers).
- * Scan Control picks: negative film -> 3rd, positive film -> 2nd, flatbed -> 1st. */
-static const double kRedMatrix[3][9] = {
-    { 0.974, 0, 0,  0, 1.020, 0,  0, 0, 1.006 },   /* flatbed (reflective) */
-    { 0.987, 0, 0,  0, 1.007, 0,  0, 0, 1.006 },   /* positive film        */
-    { 0.834, 0, 0,  0, 0.911, 0,  0, 0, 1.008 },   /* negative film        */
-};
+/* Red-correction matrices: the scanner's hardware data file ("red profile matrix" records,
+ * es_red_matrix). Scan Control picks: negative film -> 3rd, positive film -> 2nd, flatbed -> 1st. */
 
 /* Epson Scan's defaults (ESPR preference record): display gamma 2.2, exposure level 4 */
 static FitParams ESFitParams(BOOL film, BOOL negative, BOOL restoration, int backlight, BOOL document)
@@ -2023,8 +2070,7 @@ static FitParams ESFitParams(BOOL film, BOOL negative, BOOL restoration, int bac
     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
     p.screen_gamma10 = ESScreenGamma10();
     p.exposure_level = [d objectForKey:@"ExposureLevel"] ? (int)[d integerForKey:@"ExposureLevel"] : 4;
-    const double *m = kRedMatrix[film ? (negative ? 2 : 1) : 0];
-    memcpy(p.matrix, m, sizeof p.matrix);
+    es_red_matrix(film ? (negative ? 2 : 1) : 0, p.matrix);
     return p;
 }
 
@@ -2039,13 +2085,8 @@ static const uint8_t *ESGamma18(void)
     return t;
 }
 
-/* Colour-correction matrices from the HRD file ("profile matrix" records, x10000):
+/* Colour-correction matrices: the scanner's HRD file ("profile matrix" records, es_profile_matrix),
  * the same three choices as the red matrices above. */
-static const double kProfileMatrix[3][9] = {
-    { 1.2377, -0.1952, -0.0425,  -0.1693, 1.2682, -0.0989,  -0.0456, -0.2368, 1.2824 },   /* flatbed  */
-    { 1.3849, -0.3563, -0.0286,  -0.0832, 1.1432, -0.0600,  -0.0213, -0.2304, 1.2517 },   /* positive */
-    { 0.9912,  0.0059,  0.0029,  -0.2607, 1.1295,  0.1312,  -0.0909, -0.0986, 1.1895 },   /* negative */
-};
 
 static NSString *ESFitEngine(void) { return [[NSBundle mainBundle] pathForResource:@"FIT_i386" ofType:nil]; }
 
@@ -2084,12 +2125,12 @@ static NSString *ESDTREngine(void) { return [[NSBundle mainBundle] pathForResour
 
 static DtrImage ESDTRImage(const uint8_t *xrgb, int w, int h, int dpi, BOOL film, BOOL negative, int filmType)
 {
-    /* CDTR::InitDetectImgInfo with the V550's TWEP_DTRPREVIEWINFO: model 0xEB (ES00EB.dti),
+    /* CDTR::InitDetectImgInfo with the scanner's TWEP_DTRPREVIEWINFO: its model ID (0xEB, ES00EB.dti, for the V550),
      * the built-in transparency unit (unit type 3), light path from the film type; the red correction
      * matrix is the scanner's for that film (CImgTriplet22::DetectImageInfo) */
     DtrImage im = { 0 };
     im.xrgb = xrgb; im.width = w; im.height = h; im.dpi = dpi;
-    im.model_id = 0xEB;
+    im.model_id = ESModelID();
     im.connected_unit = 3;
     im.scanned_unit = film ? 3 : 0;
     im.doc_source = film ? (negative ? 1 : 2) : 0;
@@ -2216,7 +2257,9 @@ static NSArray<NSValue *> *ESDetectDocumentsDTR(const uint16_t *raw, int w, int 
     char err[256];
     const char *eng = ESFitEngine().fileSystemRepresentation;
     if (fit_state_lut(eng, [self st], lut, err, sizeof err)) { NSLog(@"FIT LUT: %s", err); return NO; }
-    if (fit_state_matrix(eng, [self st], kProfileMatrix[self.profile], coef, err, sizeof err)) {
+    double prof[9];
+    es_profile_matrix(self.profile, prof);
+    if (fit_state_matrix(eng, [self st], prof, coef, err, sizeof err)) {
         NSLog(@"FIT matrix: %s", err);
         return NO;
     }
@@ -2657,8 +2700,10 @@ static NSArray<NSValue *> *ESLocateReflective(const uint8_t *rgb, int w, int h, 
     };
     c.onEdit = ^(NSInteger i, BOOL deleted) { [weakSelf marqueeEdited:i deleted:deleted]; };
     self.builder.onAction = ^(NSString *a) { [weakSelf perform:a]; };
-    /* the V550 has no focus mechanism: Epson hides Auto/Manual Focus and the position */
-    for (NSString *key in @[ @"pvAF", @"pvMF", @"pvFocusText" ]) [self.builder.controls[key] setHidden:YES];
+    /* Auto/Manual Focus and the position: Epson hides them on scanners without a focus mechanism (the V550);
+     * the focus controls aren't hooked up to the scanner yet, so they stay hidden everywhere for now */
+    if (!ESModelHas(@"focus"))
+        for (NSString *key in @[ @"pvAF", @"pvMF", @"pvFocusText" ]) [self.builder.controls[key] setHidden:YES];
     NSTabView *tv = (NSTabView *)self.builder.controls[@"pvTabs"];
     if ([tv isKindOfClass:[NSTabView class]]) tv.delegate = self;
     /* the thumbnail grid takes the preview area's place in Thumbnail mode */
@@ -2747,7 +2792,7 @@ static NSArray<NSValue *> *ESLocateReflective(const uint8_t *rgb, int w, int h, 
     /* ColorSync with "Display preview using monitor compensation": the preview is the scanner's
      * colour (EPSON Standard profile), matched to the display */
     if (mgr == 1 && [NSUserDefaults.standardUserDefaults boolForKey:@"CfgUseMonitor"] && c.image) {
-        NSString *icc = [[NSBundle mainBundle] pathForResource:self.film ? @"PERV550F" : @"PERV550R" ofType:@"ICC"];
+        NSString *icc = ESScannerICC(self.film);
         NSData *d = icc ? [NSData dataWithContentsOfFile:icc] : nil;
         NSColorSpace *cs = d ? [[NSColorSpace alloc] initWithICCProfileData:d] : nil;
         NSBitmapImageRep *rep = (NSBitmapImageRep *)c.image.representations.firstObject;
@@ -4419,12 +4464,14 @@ static void ESSetEnabled(NSView *v, BOOL en)
 /* user tone curves, stored as Epson Scan stores them (CToneCurve::SaveUserToneCurve):
  * 'TONU' resources in the Professional mode prefs file,
  * ~/Library/Preferences/EPSON/EPSON Scan/ES00EB/EPSON Scan AD Prefs (type 'Pref', creator 'eSTW').
- * 0x00EB is the V550's model ID (its device files are "EPSON Scan ES00EB IDX/HRD"). */
-/* a prefs file in Epson's folder (CUIPrefsBase::MakeMyFSSpec): Preferences/EPSON/EPSON Scan/ES00EB/<name> */
+ * The folder is named after the scanner's model ID: 0x00EB for the V550 ("EPSON Scan ES00EB IDX/HRD"),
+ * 0x0063 for the V700/V750. */
+/* a prefs file in Epson's folder (CUIPrefsBase::MakeMyFSSpec): Preferences/EPSON/EPSON Scan/ES00xx/<name> */
 static NSString *ESEpsonPrefsPath(NSString *name, BOOL create)
 {
     NSString *dir = [NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES).firstObject
-                     stringByAppendingPathComponent:@"Preferences/EPSON/EPSON Scan/ES00EB"];
+                     stringByAppendingPathComponent:[@"Preferences/EPSON/EPSON Scan/"
+                                                        stringByAppendingString:[NSString stringWithFormat:@"ES%04X", ESModelID()]]];
     NSString *file = [dir stringByAppendingPathComponent:name];
     if (create && ![NSFileManager.defaultManager fileExistsAtPath:file]) {
         [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
@@ -5109,8 +5156,10 @@ static BOOL ESPaletteSave(const int cur[3], const int store[9][3])
     memcpy(work.tone_master, snap->tone_master, sizeof work.tone_master);   /* tone curves at the pipette */
     memcpy(work.tone_rgb, snap->tone_rgb, sizeof work.tone_rgb);
     char err[256];
+    double red[9];
+    es_red_matrix(a.profile, red);
     int rc = fit_state_adjust_color(ESFitEngine().fileSystemRepresentation, &work, _point, target,
-                                    kRedMatrix[a.profile], self.snapshotCoef.bytes, err, sizeof err);
+                                    red, self.snapshotCoef.bytes, err, sizeof err);
     if (rc) { NSLog(@"Color Palette: %s", err); return; }
     memcpy(a.st->para + 0x0c, work.para + 0x0c, 15 * 4);     /* marquee +0x7c..+0xb4 */
     [self.preview adjustmentsChanged];
@@ -7751,7 +7800,7 @@ static NSArray<NSString *> *ESSavedKeys(void)
     /* Configuration > Color */
     a2[@"colorMgr"] = @(colorMgr);
     if (colorMgr == 1 && color) {
-        NSString *srcICC = [[NSBundle mainBundle] pathForResource:film ? @"PERV550F" : @"PERV550R" ofType:@"ICC"];
+        NSString *srcICC = ESScannerICC(film);
         NSString *dstICC = ESTargetProfilePath();
         if (!srcICC || !dstICC) {
             [self alert:ESS_UI_10008_27_V1];
@@ -8261,11 +8310,12 @@ static NSArray<NSString *> *ESSavedKeys(void)
 
 - (int)resolution { return ESValue(self.builder.controls[@"resolution"]).intValue ?: 300; }
 
-/* the scan area in inches: the preview's, or the V550's glass before there is one */
+/* the scan area in inches: the preview's, or the scanner's glass before there is one */
 - (void)areaW:(double *)w h:(double *)h
 {
     if (self.preview.hasArea) { [self.preview areaInches:w h:h]; return; }
-    *w = 216 / 25.4; *h = 297 / 25.4;
+    NSSize g = ESGlassMM();
+    *w = g.width / 25.4; *h = g.height / 25.4;
 }
 
 - (int)trimmingSetting { return [self isOn:@"trimHigh"] ? 1 : 0; }
@@ -9624,12 +9674,13 @@ static NSArray *kOfficeImageKeys, *kOfficeOptionKeys;
     for (NSDictionary *z in [self sizes])
         if ([z[@"name"] isEqualToString:name]) {
             double w = [z[@"wmm"] doubleValue], h = [z[@"hmm"] doubleValue];
-            /* the V550's glass is 216 x 297 mm: larger sizes are cut to it */
-            w = MIN(w, 216); h = MIN(h, 297);
+            /* larger sizes are cut to the scanner's glass (216 x 297 mm on the V550 and V700) */
+            NSSize g = ESGlassMM();
+            w = MIN(w, g.width); h = MIN(h, g.height);
             BOOL land = [ESRadioValue(self.k, @[ @"orPortrait", @"orLandscape" ]) isEqualToString:@"orLandscape"];
-            return land ? NSMakeSize(MIN(h, 216), MIN(w, 297)) : NSMakeSize(w, h);
+            return land ? NSMakeSize(MIN(h, g.width), MIN(w, g.height)) : NSMakeSize(w, h);
         }
-    return NSMakeSize(216, 297);
+    return ESGlassMM();
 }
 
 - (void)syncToPro
@@ -10198,6 +10249,7 @@ static NSArray *kOfficeImageKeys, *kOfficeOptionKeys;
 
 - (void)applicationDidFinishLaunching:(NSNotification *)n
 {
+    ESConfigureScanner();
     /* defaults write local.epsonscan.rebuild ScanDebug -bool YES: the scanner's command trace goes to
      * ~/Library/Logs/EPSON Scan Driver.log (for diagnosing stalls) */
     if ([NSUserDefaults.standardUserDefaults boolForKey:@"ScanDebug"]) {

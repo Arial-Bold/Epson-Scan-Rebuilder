@@ -14,18 +14,22 @@
 uint8_t *M;
 CPU G;
 
+/* The engine's import kinds; ice_layout.h (made by the builder from the scanner's own DIGITAL ICE
+ * engine) says which import address is which, where the entry points are and how big the image is. */
+enum {
+    IK_NONE, IK_FREE, IK_MALLOC, IK_CALLOC, IK_MEMCPY, IK_MEMSET, IK_LOG10, IK_LOG10F, IK_POW, IK_FLOORF,
+    IK_FOPEN, IK_FCLOSE, IK_FREAD, IK_FWRITE, IK_FSEEK, IK_FERROR, IK_GESTALT, IK_PRINT, IK_CXA_ALLOC, IK_CXA_THROW
+};
+#include "ice_layout.h"
+
 #define GUEST_SIZE   0x100000000ull
-#define IMAGE_END    0x2C000u
+#define IMAGE_END    ICE_IMAGE_END
 #define SCRATCH      0x0F000000u
 #define HEAP_BASE    0x10000000u
 #define HEAP_END     0x70000000u
 #define STACK_TOP    0x7F000000u
 #define PROGRESS_CB  (SCRATCH + 0x500u)   /* fake guest address of the progress callback */
 
-/* Entry points (addresses in the original engine) */
-void F_1c1c(void);  /* _DICEBegin   */
-void F_1eae(void);  /* _DICEProcess */
-void F_2052(void);  /* _DICEEnd     */
 void ice_dispatch_translated(uint32_t t, int *found);
 
 static jmp_buf g_fail;
@@ -99,22 +103,22 @@ static float ARGF(int off) { return BF(R32(G.esp + 4 + off)); }
 
 void ice_import(uint32_t addr)
 {
-    switch (addr) {
-    case 0x2B00A: case 0x2B064: case 0x2B07D:                  /* free, delete */
+    switch (ice_import_kind(addr)) {
+    case IK_FREE:                                              /* free, delete */
         hfree(ARG(0)); break;
-    case 0x2B00F: case 0x2B0A0: case 0x2B06E:                  /* malloc, new */
+    case IK_MALLOC:                                            /* malloc, new */
         G.eax = halloc(ARG(0), 0); break;
-    case 0x2B023:                                              /* calloc */
+    case IK_CALLOC:
         G.eax = halloc(ARG(0) * ARG(1), 1); break;
-    case 0x2B037:                                              /* memcpy */
+    case IK_MEMCPY:
         memmove(M + ARG(0), M + ARG(1), ARG(2)); G.eax = ARG(0); break;
-    case 0x2B055:                                              /* memset */
+    case IK_MEMSET:
         memset(M + ARG(0), (int)(ARG(1) & 0xFF), ARG(2)); G.eax = ARG(0); break;
-    case 0x2B05A: FPUSH(log10(ARGD(0))); break;                /* log10 */
-    case 0x2B05F: FPUSH((double)log10f(ARGF(0))); break;       /* log10f */
-    case 0x2B069: FPUSH(pow(ARGD(0), ARGD(8))); break;         /* pow */
-    case 0x2B096: FPUSH((double)floorf(ARGF(0))); break;       /* floorf */
-    case 0x2B032: {                                            /* fopen */
+    case IK_LOG10: FPUSH(log10(ARGD(0))); break;
+    case IK_LOG10F: FPUSH((double)log10f(ARGF(0))); break;
+    case IK_POW: FPUSH(pow(ARGD(0), ARGD(8))); break;
+    case IK_FLOORF: FPUSH((double)floorf(ARGF(0))); break;
+    case IK_FOPEN: {
         const char *path = (const char *)M + ARG(0), *mode = (const char *)M + ARG(1);
         G.eax = 0;
         for (int i = 0; i < MAXF; i++)
@@ -125,7 +129,7 @@ void ice_import(uint32_t addr)
             }
         break;
     }
-    case 0x2B04B: {                                            /* fclose */
+    case IK_FCLOSE: {
         FILE *f = file_of(ARG(0));
         if (f) {
             fclose(f);
@@ -134,26 +138,26 @@ void ice_import(uint32_t addr)
         G.eax = 0;
         break;
     }
-    case 0x2B073: {                                            /* fread */
+    case IK_FREAD: {
         FILE *f = file_of(ARG(3));
         G.eax = f ? (uint32_t)fread(M + ARG(0), ARG(1), ARG(2), f) : 0;
         break;
     }
-    case 0x2B078: {                                            /* fwrite */
+    case IK_FWRITE: {
         FILE *f = file_of(ARG(3));
         G.eax = f ? (uint32_t)fwrite(M + ARG(0), ARG(1), ARG(2), f) : 0;
         break;
     }
-    case 0x2B087: {                                            /* fseek */
+    case IK_FSEEK: {
         FILE *f = file_of(ARG(0));
         G.eax = f ? (uint32_t)fseek(f, (long)(int32_t)ARG(1), (int)ARG(2)) : (uint32_t)-1;
         break;
     }
-    case 0x2B082: G.eax = 0; break;                            /* ferror */
-    case 0x2B050: G.eax = (uint32_t)(-5551 & 0xFFFF); break;   /* Gestalt: no AltiVec */
-    case 0x2B09B: case 0x2B08C: case 0x2B091: G.eax = 0; break; /* puts, putchar, printf */
-    case 0x2B02D: G.eax = halloc(ARG(0) + 64, 1); break;       /* __cxa_allocate_exception */
-    case 0x2B046:                                              /* __cxa_throw */
+    case IK_FERROR: G.eax = 0; break;
+    case IK_GESTALT: G.eax = (uint32_t)(-5551 & 0xFFFF); break;   /* Gestalt: no AltiVec */
+    case IK_PRINT: G.eax = 0; break;                           /* puts, putchar, printf */
+    case IK_CXA_ALLOC: G.eax = halloc(ARG(0) + 64, 1); break;  /* __cxa_allocate_exception */
+    case IK_CXA_THROW:
         snprintf(g_err, sizeof g_err, "ICE engine reported error %d", (int32_t)R32(ARG(0)));
         longjmp(g_fail, 1);
     default:
@@ -206,13 +210,13 @@ static int guest_init(const char *engine_path)
     }
     size_t n = fread(M, 1, IMAGE_END, f);   /* segment file offsets == addresses */
     fclose(f);
-    if (n < 0x2B0A5) {
+    if (n < ICE_MIN_FILE) {
         snprintf(g_err, sizeof g_err, "ICE engine file is too short");
         return -1;
     }
     /* data imports (type info, nothrow tag, personality) -> harmless scratch */
-    static const uint32_t data_imports[] = { 0x2B0B5, 0x2B0C1, 0x2B121 };
-    for (unsigned i = 0; i < 3; i++) W32(data_imports[i], SCRATCH + 0x400u);
+    for (unsigned i = 0; i < sizeof ice_data_imports / sizeof *ice_data_imports; i++)
+        if (ice_data_imports[i]) W32(ice_data_imports[i], SCRATCH + 0x400u);
     memset(&G, 0, sizeof G);
     return 0;
 }
@@ -259,14 +263,14 @@ int ice_film(const char *engine_path, const char *rgb_path, const char *ir_path,
     memcpy(M + pinfo, info, sizeof info);
 
     uint32_t a1[2] = { pinfo, PROGRESS_CB };
-    rc = guest_call(F_1c1c, 2, a1);
+    rc = guest_call(ICE_F_BEGIN, 2, a1);
     if (rc != 0) {
         snprintf(g_err, sizeof g_err, "ICE rejected the settings (error %d)", rc);
         goto done;
     }
     uint32_t a2[4] = { guest_str(out_path), guest_str(rgb_path), guest_str(ir_path), 0 };
-    rc = guest_call(F_1eae, 4, a2);
-    guest_call(F_2052, 0, NULL);
+    rc = guest_call(ICE_F_PROCESS, 4, a2);
+    guest_call(ICE_F_END, 0, NULL);
     if (rc != 0) snprintf(g_err, sizeof g_err, "ICE processing failed (error %d)", rc);
 done:
     if (err && errlen) snprintf(err, errlen, "%s", g_err);

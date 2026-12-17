@@ -1,12 +1,10 @@
-/* es_scanner.h — Epson Perfection V550 scanner engine (see es_scanner.c). */
+/* es_scanner.h — Epson Perfection scanner engine (see es_scanner.c). */
 #ifndef ES_SCANNER_H
 #define ES_SCANNER_H
 
 #include <stddef.h>
 #include <stdint.h>
 
-#define ES_DEFAULT_PLUGIN \
-    "/Library/Image Capture/Devices/EPSON Scanner.app/Contents/PlugIns/Interpreter EB.bundle"
 
 typedef struct {
     char   model[32];
@@ -35,7 +33,11 @@ typedef struct { int width, height, dpi, channels, depth, dpi_y; } ESScanResult;
 typedef int (*es_data_fn)(const uint8_t *data, uint32_t len, void *ctx);
 typedef void (*es_progress_fn)(double fraction, void *ctx);
 
-int  es_open(const char *plugin_path);    /* NULL = default ICA driver location */
+/* Which scanner: its USB product ID, the ID of Epson's Interpreter plugin it needs
+ * ("EB" for the V550; NULL or "" when it speaks ESC/I itself, like the V700/V750),
+ * and its name for messages. Call before es_open; the default is the V550. */
+void es_configure(uint16_t usb_pid, const char *interpreter_id, const char *name);
+int  es_open(const char *plugin_path);    /* NULL = the plugin in the ICA driver */
 void es_close(void);
 int  es_info(ESInfo *out);
 int  es_scan(const ESScanParams *p, es_data_fn data, es_progress_fn progress, void *ctx, ESScanResult *res);
